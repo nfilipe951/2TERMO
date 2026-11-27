@@ -1,0 +1,409 @@
+-- Active: 1794486394200@@127.0.0.1@3308@smartcoffee_procedures_Nicolass
+
+-- function: armazena uma rotina criada dentro do MYSQL que recebe parâmetros, executa uma logica e devolve um valor com return 
+
+-- exemplos de utilização :
+-- - calculo de frente (valor do frete)
+-- - Escola (classificar médias com aprovado e reprovado)
+-- - Financeiro (calcular juros - valor corrigido)
+-- - Estoque (situação estoque - opções de checagem)
+
+
+
+-- EX 1: Estrutura básica (modelo)
+CREATE FUNCTION nome_funcao(parametro TIPO)
+RETURNS TIPO_DE_RETORNO
+DETERMINISTIC
+BEGIN
+    -- PROCESSAMENTO
+    RETURN VALOR;
+END $$
+DELIMITER ;
+-- Obs: RETURNS: informa qual tipo será devolvido. RETURN informa o resultado devolvido
+
+
+-- EX 1: Total de Item
+DELIMITER $$
+CREATE FUNCTION calcular_total_item
+(p_preco DECIMAL(10,2), p_quantidade INT)
+RETURNS DECIMAL(10,2)
+DETERMINISTIC
+BEGIN
+    RETURN p_preco * p_quantidade;
+END $$
+DELIMITER ;
+
+-- OBS: Agora a função pode ser usada como se fosse uma função nativa
+-- Apresentar o resultado da FUNCTION
+SELECT nome, preco, calcular_total_item(preco, 3) AS Total_3_Unidades
+FROM produto;
+
+-- EX 2: COM DECISÃO - BASE EM FIDELIDADE
+DELIMITER $$
+CREATE FUNCTION classificar_fidelidade
+(p_pontos INT)
+RETURNS varchar(20)
+DETERMINISTIC
+BEGIN
+    IF p_pontos >= 500 THEN
+        RETURN 'OURO';
+    ELSEIF p_pontos >= 200 THEN
+        RETURN 'PRATA';
+    ELSE
+        RETURN 'BRONZE';
+    END IF;
+END $$
+DELIMITER ;
+
+
+SELECT nome, pontos_fidelidade, classificar_fidelidade
+(pontos_fidelidade) AS Nível
+from cliente;
+
+
+-- EX 3: EXEMPLO COM VARIÁVEL LOCAL
+DELIMITER $$
+CREATE FUNCTION calcular_desconto
+(
+    p_valor DECIMAL(10,2),
+    p_pontos INT
+)
+RETURNS DECIMAL(10,2)
+DETERMINISTIC
+BEGIN
+    DECLARE v_percentual DECIMAL (5,2);
+    IF p_pontos >= 500 THEN
+        SET v_percentual = 0.10;
+    ELSEIF p_pontos >= 200 THEN
+        SET v_percentual = 0.05;
+    ELSE
+        SET v_percentual = 0;
+    END IF;
+    RETURN p_valor * v_percentual;
+END $$
+DELIMITER ;
+
+
+-- OBS: DETERMINISTIC?
+-- Uma função marcada como DETERMINISTIC declara que, para os mesmos valores de entrada, o resultado será o mesmo.
+
+-- Comparações entre FUNCTION x PROCEDURE x VIEW
+-- VIEW: SELECT ... FROM view - consulta reutilizável - vw_pedidos_abertos
+-- PROCEDURE: CALL ... - processo com várias etapas - registrar_pedido
+-- FUNCTION: dentro da expressão / SELECT - cálculo ou classificação - calcular_desconto
+
+-- ATIVIDADE AMPLIADA - AULAS 14 E 15
+
+-- 1. Function calcular_total_item
+
+CREATE FUNCTION calcular_total_item2
+(v_preco DECIMAL(10,2), v_quantidade INT)
+RETURNS DECIMAL(10,2)
+DETERMINISTIC
+BEGIN
+    RETURN v_preco * v_quantidade;
+END $$
+DELIMITER ;
+
+
+-- 2. Function classificar_fidelidade
+CREATE FUNCTION classificar_fidelidade2
+(v_pontos INT)
+RETURNS varchar(20)
+DETERMINISTIC
+BEGIN
+    IF v_pontos >= 500 THEN
+        RETURN 'OURO';
+    ELSEIF v_pontos >= 200 THEN
+        RETURN 'PRATA';
+    ELSE
+        RETURN 'BRONZE';
+    END IF;
+END $$
+DELIMITER ;
+
+-- 3. Function calcular_desconto
+
+CREATE FUNCTION calcular_desconto2
+(
+    v_valor DECIMAL(10,2),
+    v_pontos INT
+)
+RETURNS DECIMAL(10,2)
+DETERMINISTIC
+BEGIN
+    DECLARE v_percentual DECIMAL (5,2);
+    IF v_pontos >= 500 THEN
+        SET v_percentual = 0.10;
+    ELSEIF v_pontos >= 200 THEN
+        SET v_percentual = 0.05;
+    ELSE
+        SET v_percentual = 0;
+    END IF;
+    RETURN v_valor * v_percentual;
+END $$
+
+
+
+-- 4. Function situacao_estoque
+CREATE FUNCTION situacao_estoque
+(
+    v_quantidade INT
+)
+RETURNS varchar(20)
+DETERMINISTIC
+BEGIN   
+    IF v_quantidade = 0 THEN
+        RETURN 'ESGOTADO';
+    ELSEIF v_quantidade <= 5 THEN
+        RETURN 'POUCO ESTOQUE';
+    ELSE
+        RETURN 'DISPONÍVEL';
+    END IF;
+END $$
+
+
+-- 5. Testar todas em SELECT
+
+SELECT 
+    calcular_total_item2(25.50, 4) AS Total_Item,
+    classificar_fidelidade2(350) AS Nivel_Fidelidade,
+    calcular_desconto2(200.00, 550) AS Valor_Desconto,
+    situacao_estoque(3) AS Status_Estoque;
+
+-- TRIGGERS
+-- TRIGGER É UMA ROTINA ASSOCIADA A UMA TABELA QUE É EXECUTADA AUTOMATICAMENTE QUANDO OCORRE UM INSERT, UPDATE, DELETE
+-- APLICAÇÕES NO DIA-A-DIA
+-- AUDITORIA: REGISTRAR PRECO ANTIGO E NOVO SEMPRE QUE UM PRODUTO MUDA
+-- SEGURANÇA: REGISTRAR EXCLUSÕES IMPORTANTES
+-- ESTOQUE: IMPEDIR QUANTIDADE NEGATIVA
+-- HOSPITAL: REGISTRAR ALTERAÇÕES EM DADOS CRITICOS
+-- FINANCEIRA: CRIAR HISTÓRICO DE MUDANÇA DE STATUS DE PAGAMENTO
+
+-- EX 1: AUDITORIA DE PRECO
+
+CREATE TABLE AUDITORIA_PRECO (
+    ID_AUDITORIA INT AUTO_INCREMENT,
+    ID_PRODUTO INT NOT NULL,
+    PRECO_ANTERIOR DECIMAL(10,2),
+    PRECO_NOVO DECIMAL(10,2),
+    ALTERADO_EM DATETIME DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT PK_ID_AUDITORIA PRIMARY KEY (ID_AUDITORIA),
+    CONSTRAINT FK_PRODUTO FOREIGN KEY (ID_PRODUTO) REFERENCES PRODUTO (ID_PRODUTO)
+);
+
+DELIMITER $$
+CREATE TRIGGER TRG_PRODUTO_PRECO_UPDATE
+AFTER UPDATE ON PRODUTO
+FOR EACH ROW
+BEGIN
+    IF OLD.PRECO <> NEW.PRECO THEN
+        INSERT INTO AUDITORIA_PRECO (ID_PRODUTO, PRECO_ANTERIOR, PRECO_NOVO)
+        VALUES (NEW.ID_PRODUTO, OLD.PRECO, NEW.PRECO);
+    END IF;
+END $$
+DELIMITER ;
+
+
+SELECT ID_PRODUTO, NOME, PRECO FROM PRODUTO
+WHERE ID_PRODUTO = 1;
+
+UPDATE PRODUTO
+SET PRECO = 10.50
+WHERE ID_PRODUTO = 1;
+
+SELECT * FROM AUDITORIA_PRECO
+
+SELECT * FROM AUDITORIA_PRECO
+ORDER BY ID_AUDITORIA DESC;
+
+
+
+-- OBS: BOA PRÁTICA - SEMPRE MOSTRE O ESTADO ANTES (BEFORE), EXECUTE A MUDANÇA E DEPOIS CONSULTE O ESTADO DEPOIS (AFTER)
+-- BEFORE antes de gravar validar estoque negativo
+-- AFTER depois de gravar registrar histórico/auditoria
+-- INSERT (OLD não) (OLD sim)
+-- UPDATE (OLD sim) (OLD sim)
+-- DELETE (OLD sim) (OLD não)
+
+
+-- EX 2 - VALIDAÇÃO AUTOMÁTICA COM SIGNAL
+DELIMITER $$
+CREATE TRIGGER TRG_ESTOQUE_BEFORE_UPDATE
+BEFORE UPDATE ON ESTOQUE
+FOR EACH ROW
+BEGIN
+    IF NEW.QUANTIDADE < 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'ESTOQUE NÃO PODE FICAR NEGATIVO';
+    END IF;
+END $$
+DELIMITER ;
+
+DROP TRIGGER TRG_ESTOQUE_BEFORE_UPDATE;
+
+
+
+
+-- EX 3: BEFORE INSERT - ANTES DE INSERIR DADOS
+DELIMITER $$
+CREATE TRIGGER TRG_PRODUTO_BEFORE_INSERT
+BEFORE INSERT ON PRODUTO
+FOR EACH ROW
+BEGIN
+    IF NEW.PRECO <= 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'PREÇO DEVE SER MAIOR QUE ZERO';
+    END IF;
+END $$
+DELIMITER ;
+
+SELECT * FROM PRODUTO;
+
+INSERT INTO PRODUTO (ID_CATEGORIA, NOME, PRECO, ATIVO) VALUES (1, 'CAFÉ AMERICANO', -2.00, TRUE);
+
+
+-- EX 4: EXCLUSÃO DE REGISTRO - AFTER DELETE
+CREATE TABLE LOG_EXCLUSAO_PRODUTO
+(
+    ID_LOG INT AUTO_INCREMENT,
+    ID_PRODUTO INT,
+    NOME_PRODUTO VARCHAR(120),
+    EXCLUIDO_EM DATETIME DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT PK_ID_LOG PRIMARY KEY (ID_LOG),
+    CONSTRAINT FK_PRODUTO_ID FOREIGN KEY (ID_PRODUTO) REFERENCES PRODUTO (ID_PRODUTO)
+);
+
+DROP TABLE LOG_EXCLUSAO_PRODUTO;
+
+DELIMITER $$
+CREATE TRIGGER TRG_PRODUTO_AFTER_DELETE
+AFTER DELETE ON PRODUTO
+FOR EACH ROW
+BEGIN
+    INSERT INTO LOG_EXCLUSAO_PRODUTO(ID_PRODUTO, NOME_PRODUTO)
+    VALUES (OLD.ID_PRODUTO, OLD.NOME);
+END $$
+DELIMITER ;
+
+
+-- TESTANDO
+INSERT INTO LOG_EXCLUSAO_PRODUTO(ID_PRODUTO, NOME_PRODUTO) VALUES (1, 'TESTE');
+
+SELECT * FROM LOG_EXCLUSAO_PRODUTO;
+
+
+-- COMO GERENCIAR
+SHOW TRIGGERS;
+SHOW CREATE TRIGGER NOME_TRIGGER;
+DROP TRIGGER IF EXISTS NOME_TRIGGER;
+
+
+-- 6. Criar auditoria_preco
+CREATE TABLE AUDITORIA_PRECO2 (
+    ID INT AUTO_INCREMENT PRIMARY KEY,
+    ID_PRODUTO INT,
+    PRECO_ANTIGO DECIMAL(10,2),
+    PRECO_NOVO DECIMAL(10,2),
+    DATA DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 7. Trigger AFTER UPDATE de preço
+DELIMITER $$
+CREATE TRIGGER TRG_PRECO2
+AFTER UPDATE ON PRODUTO
+FOR EACH ROW
+BEGIN
+    IF OLD.PRECO <> NEW.PRECO THEN
+        INSERT INTO AUDITORIA_PRECO2 (ID_PRODUTO, PRECO_ANTIGO, PRECO_NOVO)
+        VALUES (NEW.ID_PRODUTO, OLD.PRECO, NEW.PRECO);
+    END IF;
+END $$
+DELIMITER ;
+
+-- 8. Trigger BEFORE UPDATE impedindo estoque negativo
+DELIMITER $$
+CREATE TRIGGER TRG_ESTOQUE2
+BEFORE UPDATE ON ESTOQUE
+FOR EACH ROW
+BEGIN
+    IF NEW.QUANTIDADE < 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'ESTOQUE NAO PODE FICAR NEGATIVO';
+    END IF;
+END $$
+DELIMITER ;
+
+-- 9. Criar log_exclusao_produto
+CREATE TABLE LOG_EXCLUSAO_PRODUTO2 (
+    ID INT AUTO_INCREMENT PRIMARY KEY,
+    ID_PRODUTO INT,
+    NOME VARCHAR(120),
+    DATA DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 10. Trigger AFTER DELETE
+DELIMITER $$
+CREATE TRIGGER TRG_EXCLUSAO2
+AFTER DELETE ON PRODUTO
+FOR EACH ROW
+BEGIN
+    INSERT INTO LOG_EXCLUSAO_PRODUTO2 (ID_PRODUTO, NOME)
+    VALUES (OLD.ID_PRODUTO, OLD.NOME);
+END $$
+DELIMITER ;
+
+-- 11. Demonstrar operação bloqueada
+SELECT * FROM ESTOQUE WHERE ID_PRODUTO = 2;          
+UPDATE ESTOQUE SET QUANTIDADE = -5 WHERE ID_PRODUTO = 2;  
+SELECT * FROM ESTOQUE WHERE ID_PRODUTO = 2;         
+
+-- 12. Demonstrar histórico gerado automaticamente
+UPDATE PRODUTO SET PRECO = 9.00 WHERE ID_PRODUTO = 1;
+SELECT * FROM AUDITORIA_PRECO2;
+
+INSERT INTO PRODUTO (ID_CATEGORIA, NOME, PRECO) VALUES (1, 'TESTE', 5.00);
+DELETE FROM PRODUTO WHERE NOME = 'TESTE';
+SELECT * FROM LOG_EXCLUSAO_PRODUTO2;
+
+-- 13. SHOW TRIGGERS
+SHOW TRIGGERS;
+
+-- 14. SHOW CREATE TRIGGER
+SHOW CREATE TRIGGER TRG_PRECO2;
+
+-- 15. Function x Procedure x View x Trigger
+-- FUNCTION  -> calcula e devolve um valor (usada no SELECT)
+-- PROCEDURE -> executa várias etapas (chamada com CALL)
+-- VIEW      -> consulta salva (usada como tabela)
+-- TRIGGER   -> executa sozinha no INSERT, UPDATE ou DELETE
+
+-- 16. 3 regras em que CHECK/UNIQUE/FK são melhores que Trigger
+-- 1) Preço maior que zero -> CHECK
+-- 2) E-mail sem repetir -> UNIQUE
+-- 3) Pedido com cliente que existe -> FK
+
+-- DESAFIO: histórico de status do pedido
+CREATE TABLE HISTORICO_STATUS (
+    ID INT AUTO_INCREMENT PRIMARY KEY,
+    ID_PEDIDO INT,
+    STATUS_ANTIGO VARCHAR(20),
+    STATUS_NOVO VARCHAR(20),
+    DATA DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+DELIMITER $$
+CREATE TRIGGER TRG_STATUS
+AFTER UPDATE ON PEDIDO
+FOR EACH ROW
+BEGIN
+    IF OLD.STATUS_PEDIDO <> NEW.STATUS_PEDIDO THEN
+        INSERT INTO HISTORICO_STATUS (ID_PEDIDO, STATUS_ANTIGO, STATUS_NOVO)
+        VALUES (NEW.ID_PEDIDO, OLD.STATUS_PEDIDO, NEW.STATUS_PEDIDO);
+    END IF;
+END $$
+DELIMITER ;
+
+INSERT INTO PEDIDO (ID_CLIENTE) VALUES (1);
+UPDATE PEDIDO SET STATUS_PEDIDO = 'PAGO' WHERE ID_PEDIDO = LAST_INSERT_ID();
+SELECT * FROM HISTORICO_STATUS;
